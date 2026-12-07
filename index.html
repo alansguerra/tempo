@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tempo Atibaia</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f8,#0f1418);--card:light-dark(#fff,#182027);--ink:light-dark(#111820,#e8edf1);--mut:light-dark(#5d6b78,#93a2ae);--line:light-dark(#e2e7ec,#26313a);--rain:#1f6fe0;--maybe:#d99500;--dry:#1d9a5b;--hot:#d9482b;--cold:#2f7fd0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+h1{font-size:28px;margin:0;line-height:1.1}
+.sub{color:var(--mut);font-size:13px}
+button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:10px 14px;cursor:pointer;min-height:44px}
+button:focus-visible{outline:2px solid var(--rain);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.today{display:grid;gap:18px}
+.verdict{display:flex;align-items:center;gap:14px}
+.verdict svg{width:54px;height:54px;flex:none}
+.vt{font-size:34px;font-weight:800;line-height:1.05}
+.vs{color:var(--mut);font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.box{border:1px solid var(--line);border-radius:12px;padding:12px}
+.lab{font-size:13px;color:var(--mut)}
+.val{font-size:22px;font-weight:700;white-space:nowrap}
+.val small{font-size:14px;font-weight:500;color:var(--mut)}
+.max{color:var(--hot)}.min{color:var(--cold)}
+.moon{display:flex;align-items:center;gap:10px}
+.moon svg{width:34px;height:34px;flex:none}
+h2{font-size:17px;margin:26px 0 10px}
+.days .row{display:grid;grid-template-columns:92px minmax(0,1fr) 96px 110px;align-items:center;gap:10px;padding:12px 4px;border-bottom:1px solid var(--line)}
+.days .row:last-child{border-bottom:0}
+.dname{font-weight:700}.dname small{display:block;font-weight:400;color:var(--mut);font-size:13px}
+.rain{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.rain svg{width:22px;height:22px;flex:none}
+.temps{text-align:right;white-space:nowrap;font-weight:700}
+.wind{text-align:right;white-space:nowrap;color:var(--mut);font-size:14px}
+.agree{font-size:12px;color:var(--mut)}
+.note{color:var(--mut);font-size:13px;margin-top:18px}
+.err{color:var(--hot)}
+@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.days .row{grid-template-columns:70px minmax(0,1fr) auto;row-gap:2px}.wind{grid-column:2/4;text-align:left}.vt{font-size:28px}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Atibaia</h1><div class="sub" id="upd">Carregando…</div></div>
+    <button id="ref" type="button">Atualizar</button>
+  </header>
+  <section class="card today" id="today"><div class="sub">Buscando previsão…</div></section>
+  <h2>Próximos dias</h2>
+  <section class="card days" id="days"></section>
+  <p class="note">Fonte: Open-Meteo. Previsão principal pela melhor combinação de modelos para a região; a linha "modelos" mostra se os três principais (europeu ECMWF, americano GFS e alemão ICON) concordam sobre chuva. Quando discordam, a previsão é menos confiável. Lua calculada localmente.</p>
+</main>
+<script>
+{
+const LAT=-23.117, LON=-46.55, TZ='America/Sao_Paulo';
+const MODELS=[['ecmwf_ifs025','Europeu'],['gfs_seamless','Americano'],['icon_seamless','Alemão']];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DIAS=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+const DIAS_L=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+
+function verdict(p,mm){
+  if(p>=60||mm>=2) return {k:'rain',t:'Vai chover',c:'var(--rain)'};
+  if(p>=30||mm>=0.5) return {k:'maybe',t:'Pode chover',c:'var(--maybe)'};
+  return {k:'dry',t:'Sem chuva',c:'var(--dry)'};
+}
+function icon(k,c){
+  if(k==='dry') return `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="${c}"/><g stroke="${c}" stroke-width="2" stroke-linecap="round">${[0,45,90,135,180,225,270,315].map(a=>{const r=a*Math.PI/180;return `<line x1="${12+8*Math.cos(r)}" y1="${12+8*Math.sin(r)}" x2="${12+10.5*Math.cos(r)}" y2="${12+10.5*Math.sin(r)}"/>`}).join('')}</g></svg>`;
+  const op=k==='maybe'?'.55':'1';
+  return `<svg viewBox="0 0 24 24"><path d="M12 2.5C9 7 5.5 10.6 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10.6 15 7 12 2.5z" fill="${c}" fill-opacity="${op}" stroke="${c}" stroke-width="1.5"/></svg>`;
+}
+function dir(d){return ['N','NE','L','SE','S','SO','O','NO'][Math.round(((d%360)+360)%360/45)%8];}
+function hm(s){return s.slice(11,16);}
+function dt(s){const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d);}
+
+/* Lua: idade desde lua nova de referência (06/01/2000 18:14 UTC) */
+const SYN=29.530588853, REF=Date.UTC(2000,0,6,18,14);
+function moon(date){
+  const age=(((date-REF)/864e5)%SYN+SYN)%SYN;
+  const ill=Math.round((1-Math.cos(2*Math.PI*age/SYN))/2*100);
+  let n; if(age<1.2||age>=28.3) n='Nova'; else if(age<13.6) n='Crescente'; else if(age<15.9) n='Cheia'; else n='Minguante';
+  const toFull=((14.765-age)%SYN+SYN)%SYN, toNew=SYN-age;
+  const nx=toFull<toNew?['Cheia',toFull]:['Nova',toNew];
+  return {age,ill,n,next:nx[0],inDays:Math.round(nx[1])};
+}
+function moonSvg(age){
+  const f=age/SYN, r=15, k=Math.cos(2*Math.PI*f)*r; // largura do terminador
+  const waxing=f<.5, sw=waxing?1:0;
+  const lit=`M17 2 A${r} ${r} 0 0 ${sw} 17 32 A${Math.abs(k)} ${r} 0 0 ${(k>0)===waxing?0:1} 17 2Z`;
+  return `<svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="${r}" fill="#2a3540"/><path d="${lit}" fill="#f1e6b8"/><circle cx="17" cy="17" r="${r}" fill="none" stroke="var(--line)"/></svg>`;
+}
+
+function rainWindow(h,day){
+  const hrs=[];
+  h.time.forEach((t,i)=>{ if(t.startsWith(day) && h.precipitation_probability[i]>=40) hrs.push(+t.slice(11,13)); });
+  if(!hrs.length) return '';
+  return `Chuva mais provável entre ${hrs[0]}h e ${hrs[hrs.length-1]+1}h`;
+}
+function agreement(m,i){
+  let wet=0,have=0;
+  MODELS.forEach(([id])=>{const v=m.daily['precipitation_sum_'+id]?.[i]; if(v!=null){have++; if(v>=1) wet++;}});
+  if(!have) return '';
+  if(wet===0) return `modelos: ${have} de ${have} sem chuva`;
+  if(wet===have) return `modelos: ${have} de ${have} com chuva`;
+  return `modelos divergem: ${wet} de ${have} com chuva`;
+}
+
+function render(d,m,when){
+  const D=d.daily, now=new Date();
+  const i0=0, v=verdict(D.precipitation_probability_max[i0]??0,D.precipitation_sum[i0]??0);
+  const mo=moon(now), win=rainWindow(d.hourly,D.time[i0]);
+  $('today').innerHTML=`
+    <div class="verdict">${icon(v.k,v.c)}<div><div class="vt" style="color:${v.c}">${v.t}</div>
+      <div class="vs">Hoje, ${DIAS_L[dt(D.time[i0]).getDay()].toLowerCase()} · ${D.precipitation_probability_max[i0]??0}% de chance · ${(D.precipitation_sum[i0]??0).toFixed(1)} mm${win?' · '+esc(win):''}</div>
+      <div class="agree">${esc(agreement(m,i0))}</div></div></div>
+    <div class="grid">
+      <div class="box"><div class="lab">Máx / mín</div><div class="val"><span class="max">${Math.round(D.temperature_2m_max[i0])}°</span> <small>/</small> <span class="min">${Math.round(D.temperature_2m_min[i0])}°</span></div></div>
+      <div class="box"><div class="lab">Vento (rajada)</div><div class="val">${Math.round(D.wind_speed_10m_max[i0])} <small>km/h ${dir(D.wind_direction_10m_dominant[i0])}</small></div><div class="lab">rajadas até ${Math.round(D.wind_gusts_10m_max[i0])} km/h</div></div>
+      <div class="box"><div class="lab">Sol</div><div class="val">${hm(D.sunrise[i0])} <small>–</small> ${hm(D.sunset[i0])}</div><div class="lab">nasce · se põe</div></div>
+      <div class="box"><div class="lab">Lua</div><div class="moon">${moonSvg(mo.age)}<div><div class="val" style="font-size:18px">${mo.n}</div><div class="lab">${mo.ill}% · ${mo.next} em ${mo.inDays} dia${mo.inDays===1?'':'s'}</div></div></div></div>
+    </div>`;
+  $('days').innerHTML=D.time.slice(1).map((t,j)=>{
+    const i=j+1, p=D.precipitation_probability_max[i]??0, mm=D.precipitation_sum[i]??0, vv=verdict(p,mm), x=dt(t);
+    const lm=moon(new Date(x.getTime()+12*36e5));
+    return `<div class="row">
+      <div class="dname">${i===1?'Amanhã':DIAS[x.getDay()]}<small>${String(x.getDate()).padStart(2,'0')}/${String(x.getMonth()+1).padStart(2,'0')}</small></div>
+      <div><div class="rain">${icon(vv.k,vv.c)}<span><b style="color:${vv.c}">${vv.t}</b> · ${p}% · ${mm.toFixed(1)} mm</span></div><div class="agree">${esc(agreement(m,i))} · sol ${hm(D.sunrise[i])}–${hm(D.sunset[i])} · lua ${lm.n.toLowerCase()}</div></div>
+      <div class="temps"><span class="max">${Math.round(D.temperature_2m_max[i])}°</span> / <span class="min">${Math.round(D.temperature_2m_min[i])}°</span></div>
+      <div class="wind">vento ${Math.round(D.wind_speed_10m_max[i])} km/h ${dir(D.wind_direction_10m_dominant[i])}<br>rajada ${Math.round(D.wind_gusts_10m_max[i])}</div>
+    </div>`;}).join('');
+  $('upd').textContent='Atualizado '+when.toLocaleString('pt-BR',{weekday:'short',hour:'2-digit',minute:'2-digit'});
+}
+
+async function load(){
+  $('upd').textContent='Atualizando…';
+  const base=`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&timezone=${encodeURIComponent(TZ)}&forecast_days=7&wind_speed_unit=kmh`;
+  const u1=base+'&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,sunrise,sunset&hourly=precipitation_probability';
+  const u2=base+'&daily=precipitation_sum&models='+MODELS.map(x=>x[0]).join(',');
+  try{
+    const [r1,r2]=await Promise.all([fetch(u1),fetch(u2).catch(()=>null)]);
+    if(!r1.ok) throw new Error('HTTP '+r1.status);
+    const d=await r1.json(); let m={daily:{}};
+    try{ if(r2&&r2.ok) m=await r2.json(); }catch(e){}
+    const when=new Date();
+    render(d,m,when);
+    try{localStorage.setItem('tempoAtibaia',JSON.stringify({d,m,t:when.getTime()}));}catch(e){}
+  }catch(e){
+    let c=null; try{c=JSON.parse(localStorage.getItem('tempoAtibaia'));}catch(_){}
+    if(c){ render(c.d,c.m,new Date(c.t)); $('upd').innerHTML='<span class="err">Sem conexão — mostrando a última previsão</span> ('+esc(new Date(c.t).toLocaleString('pt-BR'))+')'; }
+    else { $('today').innerHTML='<div class="err">Não consegui buscar a previsão. Verifique a internet e toque em Atualizar.</div>'; $('upd').textContent=''; }
+  }
+}
+$('ref').addEventListener('click',load);
+load();
+}
+</script>
+</body>
+</html>
